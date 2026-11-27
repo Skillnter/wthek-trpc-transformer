@@ -1,0 +1,23 @@
+# @wthek/trpc-transformer
+
+> Bidirectional tRPC & `http-error-kit` error transformer.
+
+## Overview
+`@wthek/trpc-transformer` maps bidirectionally between tRPC error codes (`BAD_REQUEST`, `NOT_FOUND`, `UNAUTHORIZED`, etc.) and `http-error-kit` `KitHttpError` instances.
+
+## Installation
+```bash
+npm install @wthek/trpc-transformer
+```
+
+## Quick Start
+```typescript
+import { TRPCError } from "@trpc/server";
+import { toTRPCErrorShape } from "@wthek/trpc-transformer";
+
+const shape = toTRPCErrorShape(error);
+if (shape) {
+  throw new TRPCError({ code: shape.code, message: shape.message, cause: error });
+}
+```
+
