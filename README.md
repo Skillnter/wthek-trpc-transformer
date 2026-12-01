@@ -13,6 +13,8 @@ _Built for applications powered by [http-error-kit][http-error-kit], this transf
 [![Dependencies](https://img.shields.io/badge/dependencies-2-brightgreen.svg)](https://www.npmjs.com/package/@wthek/trpc-transformer)
 [![GitHub license](https://img.shields.io/github/license/Skillnter/wthek-trpc-transformer?color=brightgreen)](LICENSE)<!-- Package, Size & License --><!-- CI, Quality & Security -->
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/Skillnter/wthek-trpc-transformer/main.yml)
+[![Codacy Badge](https://app.codacy.com/project/badge/Coverage/caad41a365db414c99e95eadd440c42c)](https://app.codacy.com/gh/Skillnter/wthek-trpc-transformer/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_coverage)
+[![Codacy Badge](https://app.codacy.com/project/badge/Grade/caad41a365db414c99e95eadd440c42c)](https://app.codacy.com/gh/Skillnter/wthek-trpc-transformer/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
 [![Socket Badge](https://socket.dev/api/badge/npm/package/@wthek/trpc-transformer/)](https://socket.dev/npm/package/@wthek/trpc-transformer/overview/)
 [![Known Vulnerabilities](https://snyk.io/test/npm/@wthek/trpc-transformer/badge.svg)](https://snyk.io/test/npm/@wthek/trpc-transformer)
 [![GitHub Issues](https://img.shields.io/github/issues/Skillnter/wthek-trpc-transformer)](https://github.com/Skillnter/wthek-trpc-transformer/issues)<!-- CI, Quality & Security -->
