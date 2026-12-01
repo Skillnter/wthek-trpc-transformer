@@ -1,0 +1,106 @@
+{
+  "name": "@wthek/trpc-transformer",
+  "version": "1.0.0",
+  "description": "Bidirectional tRPC & http-error-kit transformer. Maps between tRPC error codes and KitHttpError instances with structured JSON / RFC 9457 Problem Details support.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "jest --config jest.config.ts",
+    "build": "tsc --build",
+    "coverage": "jest --coverage --config jest.config.ts",
+    "lint": "eslint src/",
+    "prepublishOnly": "npm run test && npm run build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Skillnter/wthek-trpc-transformer.git"
+  },
+  "keywords": [
+    "http",
+    "error",
+    "kit",
+    "http-errors",
+    "custom-errors",
+    "error-handling",
+    "trpc",
+    "trpc-error",
+    "transformer",
+    "rfc-7807",
+    "rfc-9457",
+    "structured-errors",
+    "api-error-response",
+    "ai-agent",
+    "agent-skill",
+    "antigravity",
+    "cursor",
+    "copilot",
+    "typescript",
+    "wthek",
+    "skillnter"
+  ],
+  "author": "Himanshu Bansal <skillhimanshubansal@gmail.com>",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "bugs": {
+    "url": "https://github.com/Skillnter/wthek-trpc-transformer/issues"
+  },
+  "homepage": "https://github.com/Skillnter/wthek-trpc-transformer#readme",
+  "dependencies": {
+    "http-error-kit": "^1.6.0",
+    "http-response-status-code": "^1.10.0"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.13.4",
+    "@typescript-eslint/eslint-plugin": "^8.22.0",
+    "@typescript-eslint/parser": "^8.22.0",
+    "eslint": "^8.57.0",
+    "eslint-plugin-security": "^3.0.1",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
+    "tslib": "^2.8.1",
+    "typescript": "^5.7.3"
+  },
+  "publishConfig": {
+    "@skillnter:registry": "https://npm.pkg.github.com/"
+  },
+  "files": [
+    "dist/**/*",
+    "llms.txt",
+    "LICENSE"
+  ],
+  "funding": [
+    {
+      "type": "github",
+      "url": "https://github.com/sponsors/Skillnter"
+    },
+    {
+      "type": "patreon",
+      "url": "https://www.patreon.com/skillnter"
+    },
+    {
+      "type": "open_collective",
+      "url": "https://opencollective.com/skillnter"
+    },
+    {
+      "type": "buy_me_a_coffee",
+      "url": "https://buymeacoffee.com/skillnter"
+    },
+    {
+      "type": "paypal",
+      "url": "https://www.paypal.com/paypalme/skillnte"
+    }
+  ]
+}
+
