@@ -1,16 +1,21 @@
 import { INTERNAL_SERVER_ERROR } from "http-response-status-code";
 import {
   type TKitTRPCCode,
+  type TKitTRPCV10Code,
   TRPC_TO_HTTP_STATUS,
   HTTP_STATUS_TO_TRPC,
+  TRPC_V11_TO_V10,
 } from "../constants";
 import type { IKitTRPCErrorLike } from "../interfaces";
+
+const has = (record: object, key: PropertyKey): boolean =>
+  Object.prototype.hasOwnProperty.call(record, key);
 
 /**
  * Maps an HTTP status code to a tRPC error code.
  *
  * @param {number} statusCode HTTP status code (e.g., `404`).
- * @returns {TKitTRPCCode} Matching tRPC error code (`"BAD_REQUEST"` for unmapped 4xx, `"INTERNAL_SERVER_ERROR"` for 5xx).
+ * @returns {TKitTRPCCode} Matching tRPC error code (`"BAD_REQUEST"` for unmapped 4xx, `"INTERNAL_SERVER_ERROR"` otherwise).
  *
  * @example
  * ```typescript
@@ -20,12 +25,32 @@ import type { IKitTRPCErrorLike } from "../interfaces";
  * ```
  */
 export function httpStatusToTRPCCode(statusCode: number): TKitTRPCCode {
-  return (
-    HTTP_STATUS_TO_TRPC[statusCode] ??
-    (statusCode >= 400 && statusCode < 500
-      ? "BAD_REQUEST"
-      : "INTERNAL_SERVER_ERROR")
-  );
+  if (has(HTTP_STATUS_TO_TRPC, statusCode)) {
+    return HTTP_STATUS_TO_TRPC[statusCode];
+  }
+  return statusCode >= 400 && statusCode < 500
+    ? "BAD_REQUEST"
+    : "INTERNAL_SERVER_ERROR";
+}
+
+/**
+ * Replaces a code that only tRPC v11 knows with the nearest tRPC v10 code.
+ *
+ * @param {TKitTRPCCode} code A tRPC v11 code.
+ * @returns {TKitTRPCV10Code} The same code, or its v10 replacement.
+ *
+ * @example
+ * ```typescript
+ * import { toTRPCV10Code } from "@wthek/trpc-transformer";
+ *
+ * toTRPCV10Code("SERVICE_UNAVAILABLE"); // "INTERNAL_SERVER_ERROR"
+ * toTRPCV10Code("NOT_FOUND"); // "NOT_FOUND"
+ * ```
+ */
+export function toTRPCV10Code(code: TKitTRPCCode): TKitTRPCV10Code {
+  return has(TRPC_V11_TO_V10, code)
+    ? TRPC_V11_TO_V10[code as keyof typeof TRPC_V11_TO_V10]
+    : (code as TKitTRPCV10Code);
 }
 
 /**
@@ -42,10 +67,9 @@ export function httpStatusToTRPCCode(statusCode: number): TKitTRPCCode {
  * ```
  */
 export function trpcCodeToHttpStatus(code: string): number {
-  return (
-    (TRPC_TO_HTTP_STATUS as Record<string, number>)[code] ??
-    INTERNAL_SERVER_ERROR
-  );
+  return has(TRPC_TO_HTTP_STATUS, code)
+    ? TRPC_TO_HTTP_STATUS[code as TKitTRPCCode]
+    : INTERNAL_SERVER_ERROR;
 }
 
 /**
@@ -55,14 +79,11 @@ export function trpcCodeToHttpStatus(code: string): number {
  * @returns {boolean} `true` if `error` has a recognized tRPC `code` and string `message`.
  */
 export function isTRPCErrorLike(error: unknown): error is IKitTRPCErrorLike {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
   return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof (error as { code: unknown }).code === "string" &&
-    (error as { code: string }).code in TRPC_TO_HTTP_STATUS &&
-    "message" in error &&
-    typeof (error as { message: unknown }).message === "string"
+    typeof code === "string" &&
+    has(TRPC_TO_HTTP_STATUS, code) &&
+    typeof message === "string"
   );
 }
-

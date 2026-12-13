@@ -1,19 +1,15 @@
 export {
   type TKitTRPCCode,
+  type TKitTRPCV10Code,
   TRPC_TO_HTTP_STATUS,
   HTTP_STATUS_TO_TRPC,
+  TRPC_V11_TO_V10,
 } from "./constants";
-export type {
-  IKitTRPCErrorLike,
-  IKitTRPCErrorShape,
-} from "./interfaces";
+export type { IKitTRPCErrorLike, IKitTRPCErrorShape } from "./interfaces";
 export {
   httpStatusToTRPCCode,
+  toTRPCV10Code,
   trpcCodeToHttpStatus,
   isTRPCErrorLike,
 } from "./utils";
-export {
-  toTRPCErrorShape,
-  fromTRPCError,
-  KitTRPCTransformer,
-} from "./lib";
+export { toTRPCErrorShape, fromTRPCError, KitTRPCTransformer } from "./lib";

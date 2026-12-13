@@ -1,23 +1,60 @@
 # @wthek/trpc-transformer
 
-> Bidirectional tRPC & `http-error-kit` error transformer.
+> tRPC error transformer for `http-error-kit` 2.x (tRPC v10 and v11).
 
 ## Overview
-`@wthek/trpc-transformer` maps bidirectionally between tRPC error codes (`BAD_REQUEST`, `NOT_FOUND`, `UNAUTHORIZED`, etc.) and `http-error-kit` `KitHttpError` instances.
+
+`@wthek/trpc-transformer` maps `http-error-kit` errors to tRPC error codes, messages, HTTP statuses and headers, and `TRPCError`s back to kit errors. It does not import `@trpc/server`.
 
 ## Installation
+
 ```bash
-npm install @wthek/trpc-transformer
+npm install @wthek/trpc-transformer http-error-kit
 ```
 
-## Quick Start
+`http-error-kit` 2.x is a peer dependency; `@trpc/server` `^10.45.0 || ^11.0.0` is an optional peer.
+
+## Quick Start (recommended: errorFormatter)
+
 ```typescript
-import { TRPCError } from "@trpc/server";
+import { initTRPC } from "@trpc/server";
 import { toTRPCErrorShape } from "@wthek/trpc-transformer";
 
-const shape = toTRPCErrorShape(error);
-if (shape) {
-  throw new TRPCError({ code: shape.code, message: shape.message, cause: error });
-}
+const t = initTRPC.create({
+  errorFormatter({ shape, error }) {
+    const kit = toTRPCErrorShape(error.cause); // add { trpcVersion: 10 } on tRPC v10
+    if (!kit) return shape;
+    return {
+      ...shape,
+      message: kit.message,
+      data: { ...shape.data, code: kit.code, httpStatus: kit.httpStatus },
+    };
+  },
+});
+// Procedures throw http-error-kit errors: new NotFoundError("User missing") -> HTTP 404, NOT_FOUND
+// Headers: responseMeta({ errors }) { const kit = toTRPCErrorShape(errors[0]?.cause); return kit ? { headers: kit.headers } : {}; }
 ```
 
+## API
+
+- `toTRPCErrorShape(error, { trpcVersion?: 10 | 11 })`: `{ code, message, httpStatus, headers, kitError }` for a `KitHttpError` or `KitGeneralError`, else `null`. With `trpcVersion: 10`, v11-only codes become the nearest v10 code and `code` is typed `TKitTRPCV10Code`.
+- `fromTRPCError(error)`: the `cause` if it is a kit error; else a `KitHttpError` from the tRPC code (`details.trpcCode`); `null` if not a tRPC error.
+- `KitTRPCTransformer(error)`: throws `fromTRPCError(error)`, or rethrows `error`.
+- `httpStatusToTRPCCode(status)`: 400/other 4xx BAD_REQUEST, 401 UNAUTHORIZED, 402 PAYMENT_REQUIRED, 403 FORBIDDEN, 404/410 NOT_FOUND, 405 METHOD_NOT_SUPPORTED, 408 TIMEOUT, 409 CONFLICT, 412 PRECONDITION_FAILED, 413 PAYLOAD_TOO_LARGE, 415 UNSUPPORTED_MEDIA_TYPE, 422 UNPROCESSABLE_CONTENT, 428 PRECONDITION_REQUIRED, 429 TOO_MANY_REQUESTS, 499 CLIENT_CLOSED_REQUEST, 501 NOT_IMPLEMENTED, 502 BAD_GATEWAY, 503 SERVICE_UNAVAILABLE, 504 GATEWAY_TIMEOUT, otherwise INTERNAL_SERVER_ERROR.
+- `toTRPCV10Code(code)`: PAYMENT_REQUIRED/UNSUPPORTED_MEDIA_TYPE to BAD_REQUEST, PRECONDITION_REQUIRED to PRECONDITION_FAILED, BAD_GATEWAY/SERVICE_UNAVAILABLE/GATEWAY_TIMEOUT to INTERNAL_SERVER_ERROR.
+- `trpcCodeToHttpStatus(code)`: the status tRPC v11 sends; unknown codes give 500.
+- `TRPC_TO_HTTP_STATUS`, `HTTP_STATUS_TO_TRPC`, `TRPC_V11_TO_V10`, types `TKitTRPCCode`, `TKitTRPCV10Code`, `IKitTRPCErrorShape`, `IKitTRPCErrorShapeOptions`, `IKitTRPCErrorLike`.
+
+## Changes in 2.0
+
+- `fromTRPCError` returns a `KitGeneralError` cause as it is (1.x: only `KitHttpError`).
+- tRPC v11 codes for 402, 415 and 428; 410 maps to NOT_FOUND.
+- `trpcVersion: 10` option for tRPC v10.
+- `toTRPCErrorShape` adds `headers` and uses the kit error's own message.
+
+## Safety Rules for AI Agents
+
+1. Throw `http-error-kit` errors in procedures and convert them once, in `errorFormatter`, with `toTRPCErrorShape(error.cause)`.
+2. Set `data.httpStatus` from the shape so the HTTP status matches the kit error.
+3. On tRPC v10 always pass `{ trpcVersion: 10 }`.
+4. Do not expose messages of errors that are not kit errors; `toTRPCErrorShape` returns `null` for them, so tRPC's own handling applies.

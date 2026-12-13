@@ -1,17 +1,23 @@
-import { isKitHttpError, isKitGeneralError } from "http-error-kit";
-import {
-  INTERNAL_SERVER_ERROR,
-  getStatusDescription,
-} from "http-response-status-code";
-import type { IKitTRPCErrorShape } from "../interfaces";
-import { httpStatusToTRPCCode } from "../utils";
+import { isKitError, serializeKitError } from "http-error-kit";
+import { getStatusDescription } from "http-response-status-code";
+import type { TKitTRPCV10Code } from "../constants";
+import type {
+  IKitTRPCErrorShape,
+  IKitTRPCErrorShapeOptions,
+} from "../interfaces";
+import { httpStatusToTRPCCode, toTRPCV10Code } from "../utils";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 /**
- * Converts a `KitHttpError` or `KitGeneralError` into a tRPC-compatible error shape
- * for constructing a `TRPCError` or customizing tRPC's `errorFormatter`.
+ * Converts an `http-error-kit` error into the parts of a `TRPCError`: code, message,
+ * HTTP status, headers and the serialized body. Use it in tRPC's `errorFormatter`, or
+ * to build a `TRPCError` yourself.
  *
  * @param {unknown} error The thrown error.
- * @returns {IKitTRPCErrorShape | null} `{ code, message, httpStatus, kitError }`, or `null` if not a Kit error.
+ * @param {IKitTRPCErrorShapeOptions} [options] `trpcVersion: 10` for tRPC v10 codes.
+ * @returns {IKitTRPCErrorShape | null} The shape, or `null` if `error` is not a kit error.
  *
  * @example
  * ```typescript
@@ -24,29 +30,31 @@ import { httpStatusToTRPCCode } from "../utils";
  * }
  * ```
  */
-export function toTRPCErrorShape(error: unknown): IKitTRPCErrorShape | null {
-  if (!isKitHttpError(error) && !isKitGeneralError(error)) {
-    return null;
-  }
+export function toTRPCErrorShape(
+  error: unknown,
+  options: IKitTRPCErrorShapeOptions & { trpcVersion: 10 },
+): IKitTRPCErrorShape<TKitTRPCV10Code> | null;
+export function toTRPCErrorShape(
+  error: unknown,
+  options?: IKitTRPCErrorShapeOptions,
+): IKitTRPCErrorShape | null;
+export function toTRPCErrorShape(
+  error: unknown,
+  options?: IKitTRPCErrorShapeOptions,
+): IKitTRPCErrorShape<string> | null {
+  if (!isKitError(error)) return null;
 
-  const httpStatus =
-    (error.getInputs()?.statusCode as number | undefined) ??
-    INTERNAL_SERVER_ERROR;
-  const payload =
-    typeof error.toJSON === "function"
-      ? (error.toJSON() as Record<string, unknown>)
-      : { message: error.message, statusCode: httpStatus };
-  const message =
-    (typeof payload.message === "string" && payload.message) ||
-    (typeof payload.title === "string" && payload.title) ||
-    error.message ||
-    getStatusDescription(httpStatus);
+  const { status, headers, body } = serializeKitError(error, {
+    handleUnknownErrors: true,
+  });
+  const kitError = isRecord(body) ? body : {};
+  const code = httpStatusToTRPCCode(status);
 
   return {
-    code: httpStatusToTRPCCode(httpStatus),
-    message,
-    httpStatus,
-    kitError: payload,
+    code: options?.trpcVersion === 10 ? toTRPCV10Code(code) : code,
+    message: error.message || getStatusDescription(status) || "Error",
+    httpStatus: status,
+    headers,
+    kitError,
   };
 }
-

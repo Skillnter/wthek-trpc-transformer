@@ -1,13 +1,15 @@
-import { KitHttpError, isKitHttpError } from "http-error-kit";
+import { KitHttpError, isKitError } from "http-error-kit";
+import type { KitGeneralError } from "http-error-kit";
 import { isTRPCErrorLike, trpcCodeToHttpStatus } from "../utils";
 
 /**
- * Non-throwing converter from a `TRPCError`-like object to a `KitHttpError`.
- * If `error.cause` is already a `KitHttpError`, returns it directly.
+ * Non-throwing converter from a `TRPCError`-like object to a kit error.
+ * If `error.cause` is already a kit error (`KitHttpError` or `KitGeneralError`, for
+ * example one thrown in a procedure), returns it directly.
  * Returns `null` if the input is not a recognized tRPC error.
  *
  * @param {unknown} error The error to convert.
- * @returns {KitHttpError | null} Equivalent `KitHttpError` instance or `null`.
+ * @returns {KitHttpError | KitGeneralError | null} Equivalent kit error, or `null`.
  *
  * @example
  * ```typescript
@@ -19,12 +21,14 @@ import { isTRPCErrorLike, trpcCodeToHttpStatus } from "../utils";
  * }
  * ```
  */
-export function fromTRPCError(error: unknown): KitHttpError | null {
+export function fromTRPCError(
+  error: unknown,
+): KitHttpError | KitGeneralError | null {
   if (!isTRPCErrorLike(error)) {
     return null;
   }
 
-  if (isKitHttpError(error.cause)) {
+  if (isKitError(error.cause)) {
     return error.cause;
   }
 
@@ -39,7 +43,7 @@ export function fromTRPCError(error: unknown): KitHttpError | null {
  * otherwise rethrows the original error unchanged.
  *
  * @param {unknown} error The error to transform and throw.
- * @throws {KitHttpError} When `error` is a recognized tRPC error.
+ * @throws {KitHttpError | KitGeneralError} When `error` is a recognized tRPC error.
  *
  * @example
  * ```typescript
@@ -59,4 +63,3 @@ export function KitTRPCTransformer(error: unknown): never {
   }
   throw error;
 }
-
