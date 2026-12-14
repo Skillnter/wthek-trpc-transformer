@@ -40,7 +40,8 @@ _Built for applications powered by [http-error-kit][http-error-kit], this transf
 ## Features
 
 - **Official `http-error-kit` Extension** – Error mapping between `http-error-kit` and tRPC v10 and v11.
-- **Exact HTTP statuses** – `toTRPCErrorShape` gives the tRPC code, message, HTTP status and headers of a kit error; one `errorFormatter` sends them for every procedure.
+- **One `errorFormatter`** – `createKitErrorFormatter()` sends every kit error with its exact HTTP status, tRPC code, JSON-RPC code and message, for every procedure.
+- **Unknown errors masked** – With `handleUnknownErrors`, other errors your procedures throw reach the client as "Internal Server Error", without their message or stack. tRPC itself sends their message as it is.
 - **All tRPC v11 codes** – including `PAYMENT_REQUIRED` (402), `UNSUPPORTED_MEDIA_TYPE` (415) and `PRECONDITION_REQUIRED` (428).
 - **tRPC v10 support** – `trpcVersion: 10` uses only codes v10 knows, typed for v10's `TRPCError`.
 - **Back to kit errors** – `fromTRPCError` / `KitTRPCTransformer` turn a `TRPCError` (from `createCaller`, for example) into a kit error for your HTTP routes.
@@ -75,18 +76,13 @@ Throw `http-error-kit` errors in your procedures. tRPC wraps them in a `TRPCErro
 import { initTRPC } from "@trpc/server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { NotFoundError } from "http-error-kit";
-import { toTRPCErrorShape } from "@wthek/trpc-transformer";
+import {
+  createKitErrorFormatter,
+  toTRPCErrorShape,
+} from "@wthek/trpc-transformer";
 
 const t = initTRPC.create({
-  errorFormatter({ shape, error }) {
-    const kit = toTRPCErrorShape(error.cause);
-    if (!kit) return shape;
-    return {
-      ...shape,
-      message: kit.message,
-      data: { ...shape.data, code: kit.code, httpStatus: kit.httpStatus },
-    };
-  },
+  errorFormatter: createKitErrorFormatter({ handleUnknownErrors: true }),
 });
 
 const appRouter = t.router({
@@ -107,7 +103,16 @@ fetchRequestHandler({
 });
 ```
 
-tRPC uses `data.httpStatus` as the response status, so the client gets the kit error's exact status (also for statuses with no tRPC code of their own, such as `410`). Other errors are left to tRPC.
+tRPC uses `data.httpStatus` as the response status, so the client gets the kit error's exact status (also for statuses with no tRPC code of their own, such as `410`). The JSON-RPC `code` matches the tRPC code (`-32004` for `NOT_FOUND`).
+
+| Option                | Type       | Default | Description                                                                                                                                                                                                                                                                                                                       |
+| --------------------- | ---------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `handleUnknownErrors` | `boolean`  | `false` | Also convert errors your procedures throw that are not kit errors, so their text never reaches the client: a `4xx` `status` or `statusCode` is kept (with its message only when `expose` is set), anything else becomes `INTERNAL_SERVER_ERROR` "Internal Server Error". The stack tRPC adds in development is left out for them. |
+| `trpcVersion`         | `10 \| 11` | `11`    | See [tRPC v10](#3-trpc-v10-trpcversion-10).                                                                                                                                                                                                                                                                                       |
+
+Without `handleUnknownErrors`, other errors are left to tRPC, which sends their message as it is (`throw new Error("db password=…")` reaches the client), also in production. A `TRPCError` you throw yourself, input validation errors and tRPC's own errors are always left as tRPC built them.
+
+To write the formatter yourself, use `toTRPCErrorShape(error.cause)` (below) and set `message`, `data.code` and `data.httpStatus` from it.
 
 ### 2. Build a `TRPCError` yourself (`toTRPCErrorShape`)
 
@@ -125,17 +130,24 @@ if (shape) {
 }
 ```
 
-`toTRPCErrorShape` returns `{ code, message, httpStatus, headers, kitError }` for a `KitHttpError` or `KitGeneralError`, and `null` for anything else. An empty message becomes the status phrase.
+`toTRPCErrorShape` returns `{ code, message, httpStatus, headers, kitError }` for a `KitHttpError` or `KitGeneralError`, and `null` for anything else. An empty message becomes the status phrase. With `{ handleUnknownErrors: true }` it never returns `null`: other errors get a masked shape, as described above.
 
 ### 3. tRPC v10 (`trpcVersion: 10`)
 
 tRPC v10 does not know the codes v11 added. Pass `trpcVersion: 10` and those codes are replaced by the nearest v10 code (`SERVICE_UNAVAILABLE` becomes `INTERNAL_SERVER_ERROR`); `code` is then typed for v10's `TRPCError`:
 
 ```typescript
+const t = initTRPC.create({
+  errorFormatter: createKitErrorFormatter({
+    trpcVersion: 10,
+    handleUnknownErrors: true,
+  }),
+});
+
 const kit = toTRPCErrorShape(error.cause, { trpcVersion: 10 });
 ```
 
-With the `errorFormatter` recipe above, `httpStatus` still carries the exact status (`503`) on v10.
+With the formatter, `httpStatus` still carries the exact status (`503`) on v10.
 
 ### 4. Convert a `TRPCError` into a kit error (`fromTRPCError` / `KitTRPCTransformer`)
 
@@ -188,6 +200,8 @@ If the `TRPCError`'s `cause` is a kit error (`KitHttpError` or `KitGeneralError`
 - **New tRPC v11 codes:** `402`, `415` and `428` map to `PAYMENT_REQUIRED`, `UNSUPPORTED_MEDIA_TYPE` and `PRECONDITION_REQUIRED` (1.x: `BAD_REQUEST`). `410` maps to `NOT_FOUND` (1.x: `BAD_REQUEST`). `TKitTRPCCode` includes the new codes.
 - **tRPC v10:** pass `trpcVersion: 10`. 1.x could return codes v10 does not know (`SERVICE_UNAVAILABLE`), which do not compile with v10's `TRPCError` and were sent as HTTP `500`.
 - **`toTRPCErrorShape` returns `headers`**, and `message` is the kit error's own message (1.x preferred the formatted body's `message` or `title`). An empty message becomes the status phrase.
+- **New `createKitErrorFormatter`:** the recommended setup is now one line. It also sets tRPC's JSON-RPC `code` to match the kit error (a hand-written formatter that only changed `data.code` sent `-32603` for every kit error).
+- **Security, `handleUnknownErrors`:** in 1.x, errors that were not kit errors were left to tRPC, which sends their message to the client, also in production. Pass `handleUnknownErrors: true` to `createKitErrorFormatter` (or `toTRPCErrorShape`) to mask them.
 - **Peer dependencies:** `http-error-kit` 2.x; `@trpc/server` `^10.45.0 || ^11.0.0` (optional).
 
 ## AI Agent Integration
@@ -196,8 +210,8 @@ If the `TRPCError`'s `cause` is a kit error (`KitHttpError` or `KitGeneralError`
 ### tRPC Error Handling Rule
 
 - Throw `http-error-kit` errors in tRPC procedures.
-- In `initTRPC.create({ errorFormatter })`, call `toTRPCErrorShape(error.cause)` from `@wthek/trpc-transformer` and set `message`, `data.code` and `data.httpStatus` from it.
-- On tRPC v10, pass `{ trpcVersion: 10 }`.
+- Use `initTRPC.create({ errorFormatter: createKitErrorFormatter({ handleUnknownErrors: true }) })` from `@wthek/trpc-transformer`, so kit errors keep their status and other errors never reach the client with their message.
+- On tRPC v10, pass `trpcVersion: 10` as well.
 - Use `fromTRPCError(error)` or `KitTRPCTransformer(error)` when consuming tRPC errors in HTTP handlers.
 ```
 

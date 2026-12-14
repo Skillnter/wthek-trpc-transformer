@@ -11,9 +11,12 @@ import { fetchRequestHandler as v11Fetch } from "@trpc/server/adapters/fetch";
 import { getHTTPStatusCodeFromError } from "@trpc/server/http";
 import * as v10 from "trpc-server-v10";
 import { fetchRequestHandler as v10Fetch } from "trpc-server-v10/adapters/fetch";
+import { TRPC_ERROR_CODES_BY_KEY as V11_JSON_RPC_CODES } from "@trpc/server/rpc";
+import { TRPC_ERROR_CODES_BY_KEY as V10_JSON_RPC_CODES } from "trpc-server-v10/rpc";
 import {
   HTTP_STATUS_TO_TRPC,
   KitTRPCTransformer,
+  createKitErrorFormatter,
   TRPC_TO_HTTP_STATUS,
   TRPC_V11_TO_V10,
   fromTRPCError,
@@ -24,6 +27,7 @@ import {
   trpcCodeToHttpStatus,
 } from "../src";
 import type { TKitTRPCCode } from "../src";
+import { TRPC_JSON_RPC_CODES } from "../src/constants";
 
 type Thrower = () => unknown;
 
@@ -32,42 +36,60 @@ interface ICallResult {
   headers: Headers;
   message: string;
   code: string;
+  jsonRpcCode: number;
+  text: string;
+  stack?: string;
 }
 
 async function read(res: Response): Promise<ICallResult> {
-  const body = (await res.json()) as {
-    error: { message: string; data: { code: string } };
+  const text = await res.text();
+  const body = JSON.parse(text) as {
+    error: {
+      message: string;
+      code: number;
+      data: { code: string; stack?: string };
+    };
   };
   return {
     status: res.status,
     headers: res.headers,
     message: body.error.message,
     code: body.error.data.code,
+    jsonRpcCode: body.error.code,
+    text,
+    stack: body.error.data.stack,
   };
 }
 
-// The errorFormatter recipe from the README, on tRPC v11.
-async function callV11(thrower: Thrower): Promise<ICallResult> {
+interface ICallOptions {
+  handleUnknownErrors?: boolean;
+  isDev?: boolean;
+}
+
+// The README recipe on tRPC v11: createKitErrorFormatter, headers via responseMeta.
+async function callV11(
+  thrower: Thrower,
+  { handleUnknownErrors = false, isDev = false }: ICallOptions = {},
+): Promise<ICallResult> {
   const t = v11.initTRPC.create({
-    errorFormatter({ shape, error }) {
-      const kit = toTRPCErrorShape(error.cause);
-      if (!kit) return shape;
-      return {
-        ...shape,
-        message: kit.message,
-        data: { ...shape.data, code: kit.code, httpStatus: kit.httpStatus },
-      };
-    },
+    isDev,
+    errorFormatter: createKitErrorFormatter({ handleUnknownErrors }),
   });
   const router = t.router({
     fail: t.procedure.query(() => {
       throw thrower();
     }),
+    validated: t.procedure
+      .input((value: unknown) => {
+        throw new Error(`Invalid input: ${String(value)}`);
+      })
+      .query(() => "never"),
   });
+  const path = thrower === VALIDATION ? "validated?input=%22x%22" : "fail";
   return read(
     await v11Fetch({
       endpoint: "/trpc",
-      req: new Request("http://localhost/trpc/fail"),
+      req: new Request(`http://localhost/trpc/${path}`),
       router,
       responseMeta({ errors }) {
         const kit = toTRPCErrorShape(errors[0]?.cause);
@@ -77,18 +99,20 @@ async function callV11(thrower: Thrower): Promise<ICallResult> {
   );
 }
 
+// A sentinel thrower: call the procedure whose input parser rejects the input.
+const VALIDATION: Thrower = () => undefined;
+
 // The same recipe on tRPC v10, with trpcVersion: 10.
-async function callV10(thrower: Thrower): Promise<ICallResult> {
+async function callV10(
+  thrower: Thrower,
+  { handleUnknownErrors = false, isDev = false }: ICallOptions = {},
+): Promise<ICallResult> {
   const t = v10.initTRPC.create({
-    errorFormatter({ shape, error }) {
-      const kit = toTRPCErrorShape(error.cause, { trpcVersion: 10 });
-      if (!kit) return shape;
-      return {
-        ...shape,
-        message: kit.message,
-        data: { ...shape.data, code: kit.code, httpStatus: kit.httpStatus },
-      };
-    },
+    isDev,
+    errorFormatter: createKitErrorFormatter({
+      trpcVersion: 10,
+      handleUnknownErrors,
+    }),
   });
   const router = t.router({
     fail: t.procedure.query(() => {
@@ -190,6 +214,13 @@ describe("@wthek/trpc-transformer", () => {
       expect(toTRPCV10Code("NOT_FOUND")).toBe("NOT_FOUND");
     });
 
+    it("uses tRPC's own JSON-RPC numbers, on v11 and v10", () => {
+      expect(TRPC_JSON_RPC_CODES).toEqual(V11_JSON_RPC_CODES);
+      for (const [code, value] of Object.entries(V10_JSON_RPC_CODES)) {
+        expect(TRPC_JSON_RPC_CODES[code as TKitTRPCCode]).toBe(value);
+      }
+    });
+
     it("recognises tRPC-like errors by their own code only", () => {
       expect(isTRPCErrorLike({ code: "NOT_FOUND", message: "x" })).toBe(true);
       expect(isTRPCErrorLike({ code: "__proto__", message: "x" })).toBe(false);
@@ -267,12 +298,118 @@ describe("@wthek/trpc-transformer", () => {
       expect(typeof make).toBe("function");
     });
 
+    it("masks other errors with handleUnknownErrors", () => {
+      expect(
+        toTRPCErrorShape(new Error("SECRET db password"), {
+          handleUnknownErrors: true,
+        }),
+      ).toEqual({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Internal Server Error",
+        httpStatus: 500,
+        headers: {},
+        kitError: { statusCode: 500, message: "Internal Server Error" },
+      });
+      expect(
+        toTRPCErrorShape("SECRET", { handleUnknownErrors: true }).message,
+      ).toBe("Internal Server Error");
+    });
+
+    it("keeps a 4xx status with handleUnknownErrors, and its message only when exposed", () => {
+      const exposed = Object.assign(new Error("No access"), {
+        status: 403,
+        expose: true,
+        headers: { "Retry-After": "5" },
+      });
+      expect(
+        toTRPCErrorShape(exposed, { handleUnknownErrors: true }),
+      ).toMatchObject({
+        code: "FORBIDDEN",
+        message: "No access",
+        httpStatus: 403,
+        headers: { "Retry-After": "5" },
+      });
+      const hidden = Object.assign(new Error("SECRET"), { statusCode: 409 });
+      expect(
+        toTRPCErrorShape(hidden, { handleUnknownErrors: true }),
+      ).toMatchObject({
+        code: "CONFLICT",
+        message: "Conflict",
+        httpStatus: 409,
+      });
+    });
+
+    it("uses v10 codes for masked errors with trpcVersion: 10", () => {
+      const shape = toTRPCErrorShape(
+        Object.assign(new Error("x"), { status: 415 }),
+        { trpcVersion: 10, handleUnknownErrors: true },
+      );
+      const code: v10.TRPCError["code"] = shape.code;
+      expect(code).toBe("BAD_REQUEST");
+      expect(shape.httpStatus).toBe(415);
+    });
+
+    it("takes a masked error's message from the Problem Details body", () => {
+      KitHttpErrorConfig.configureFormatter(problemDetailsFormatter);
+      expect(
+        toTRPCErrorShape(new Error("SECRET"), { handleUnknownErrors: true })
+          .message,
+      ).toBe("Internal Server Error");
+    });
+
+    it("falls back to the status phrase, then to Error, when the body has no message", () => {
+      KitHttpErrorConfig.configureFormatter(() => ({ empty: "" }));
+      expect(
+        toTRPCErrorShape(new Error("SECRET"), { handleUnknownErrors: true })
+          .message,
+      ).toBe("Internal Server Error");
+      expect(
+        toTRPCErrorShape(Object.assign(new Error("SECRET"), { status: 499 }), {
+          handleUnknownErrors: true,
+        }).message,
+      ).toBe("Error");
+    });
+
     it("returns null for anything that is not a kit error", () => {
       expect(toTRPCErrorShape(new Error("x"))).toBeNull();
       expect(
         toTRPCErrorShape(Object.assign(new Error("x"), { status: 404 })),
       ).toBeNull();
       expect(toTRPCErrorShape(undefined)).toBeNull();
+    });
+  });
+
+  describe("createKitErrorFormatter", () => {
+    const shape = {
+      code: -32603,
+      message: "SECRET",
+      data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 },
+    };
+
+    it("leaves other errors unchanged by default", () => {
+      const error = {
+        code: "INTERNAL_SERVER_ERROR",
+        message: "SECRET",
+        cause: new Error("SECRET"),
+      };
+      expect(createKitErrorFormatter()({ shape, error })).toBe(shape);
+    });
+
+    it("converts a kit error and keeps the rest of the shape", () => {
+      const formatted = createKitErrorFormatter()({
+        shape: { ...shape, extra: 1 },
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Gone",
+          cause: new NotFoundError("Gone"),
+        },
+      });
+      expect(formatted).toEqual({
+        code: -32004,
+        message: "Gone",
+        extra: 1,
+        data: { code: "NOT_FOUND", httpStatus: 404 },
+      });
     });
   });
 
@@ -310,10 +447,105 @@ describe("@wthek/trpc-transformer", () => {
       expect(result.headers.get("www-authenticate")).toBe("Bearer");
     });
 
-    it("leaves other errors to tRPC", async () => {
+    it("sends tRPC's JSON-RPC code for the kit error's tRPC code", async () => {
+      const result = await callV11(() => new NotFoundError("User missing"));
+      expect(result.jsonRpcCode).toBe(V11_JSON_RPC_CODES.NOT_FOUND);
+    });
+
+    it("leaves other errors to tRPC, which sends their message, by default", async () => {
       const result = await callV11(() => new Error("boom"));
       expect(result.status).toBe(500);
       expect(result.code).toBe("INTERNAL_SERVER_ERROR");
+      expect(result.message).toBe("boom");
+    });
+
+    it("masks other errors with handleUnknownErrors, stack included", async () => {
+      for (const thrower of [
+        () => new Error("SECRET db password=hunter2"),
+        () => "SECRET thrown string",
+        () => ({ secret: "SECRET object" }),
+      ]) {
+        const result = await callV11(thrower, {
+          handleUnknownErrors: true,
+          isDev: true,
+        });
+        expect(result).toMatchObject({
+          status: 500,
+          code: "INTERNAL_SERVER_ERROR",
+          jsonRpcCode: V11_JSON_RPC_CODES.INTERNAL_SERVER_ERROR,
+          message: "Internal Server Error",
+        });
+        expect(result.stack).toBeUndefined();
+        expect(result.text).not.toMatch(/SECRET|hunter2/);
+      }
+    });
+
+    it("keeps a kit error's stack in development, as tRPC does", async () => {
+      const result = await callV11(() => new NotFoundError("User missing"), {
+        handleUnknownErrors: true,
+        isDev: true,
+      });
+      expect(result.stack).toMatch(/User missing/);
+    });
+
+    it("keeps an unknown error's 4xx status, and its message only when exposed", async () => {
+      const exposed = await callV11(
+        () =>
+          Object.assign(new Error("No access"), { status: 403, expose: true }),
+        { handleUnknownErrors: true },
+      );
+      expect(exposed).toMatchObject({
+        status: 403,
+        code: "FORBIDDEN",
+        jsonRpcCode: V11_JSON_RPC_CODES.FORBIDDEN,
+        message: "No access",
+      });
+      const hidden = await callV11(
+        () => Object.assign(new Error("SECRET"), { status: 409 }),
+        { handleUnknownErrors: true },
+      );
+      expect(hidden).toMatchObject({
+        status: 409,
+        code: "CONFLICT",
+        message: "Conflict",
+      });
+    });
+
+    it("leaves your own TRPCErrors and input validation errors as they are", async () => {
+      const options = { handleUnknownErrors: true };
+      const notFound = await callV11(
+        () => new v11.TRPCError({ code: "NOT_FOUND", message: "No such post" }),
+        options,
+      );
+      expect(notFound).toMatchObject({
+        status: 404,
+        code: "NOT_FOUND",
+        message: "No such post",
+      });
+      const internal = await callV11(
+        () =>
+          new v11.TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Upstream is down",
+            cause: new Error("SECRET"),
+          }),
+        options,
+      );
+      expect(internal.message).toBe("Upstream is down");
+      const invalid = await callV11(VALIDATION, options);
+      expect(invalid).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+    });
+
+    it("masks a TRPCError whose message was copied from its cause", async () => {
+      const result = await callV11(
+        () =>
+          new v11.TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            cause: new Error("SECRET db password"),
+          }),
+        { handleUnknownErrors: true },
+      );
+      expect(result.message).toBe("Internal Server Error");
     });
   });
 
@@ -327,6 +559,23 @@ describe("@wthek/trpc-transformer", () => {
       });
       const notFound = await callV10(() => new NotFoundError("User missing"));
       expect(notFound).toMatchObject({ status: 404, code: "NOT_FOUND" });
+    });
+
+    it("masks other errors with handleUnknownErrors and sends v10's JSON-RPC codes", async () => {
+      const masked = await callV10(() => new Error("SECRET db password"), {
+        handleUnknownErrors: true,
+        isDev: true,
+      });
+      expect(masked).toMatchObject({
+        status: 500,
+        code: "INTERNAL_SERVER_ERROR",
+        jsonRpcCode: V10_JSON_RPC_CODES.INTERNAL_SERVER_ERROR,
+        message: "Internal Server Error",
+      });
+      expect(masked.stack).toBeUndefined();
+      expect(masked.text).not.toMatch(/SECRET/);
+      const notFound = await callV10(() => new NotFoundError("User missing"));
+      expect(notFound.jsonRpcCode).toBe(V10_JSON_RPC_CODES.NOT_FOUND);
     });
 
     it("builds a TRPCError that v10 understands", async () => {

@@ -5,11 +5,22 @@ export {
   HTTP_STATUS_TO_TRPC,
   TRPC_V11_TO_V10,
 } from "./constants";
-export type { IKitTRPCErrorLike, IKitTRPCErrorShape } from "./interfaces";
+export type {
+  IKitTRPCErrorLike,
+  IKitTRPCErrorShape,
+  IKitTRPCErrorShapeOptions,
+  IKitTRPCFormattableShape,
+  IKitTRPCErrorFormatterInput,
+} from "./interfaces";
 export {
   httpStatusToTRPCCode,
   toTRPCV10Code,
   trpcCodeToHttpStatus,
   isTRPCErrorLike,
 } from "./utils";
-export { toTRPCErrorShape, fromTRPCError, KitTRPCTransformer } from "./lib";
+export {
+  createKitErrorFormatter,
+  toTRPCErrorShape,
+  fromTRPCError,
+  KitTRPCTransformer,
+} from "./lib";
