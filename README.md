@@ -64,7 +64,7 @@ _Built for applications powered by [http-error-kit][http-error-kit], this transf
 npm install @wthek/trpc-transformer http-error-kit
 ```
 
-> **Peer dependencies:** install `http-error-kit` 2.x next to this package, as above. Your app and this package then share one copy of the kit, including its formatter configuration. `@trpc/server` 10.45+ or 11 is an optional peer: this package does not import it, so it also works where only tRPC errors are handled.
+> **Peer dependencies:** install `http-error-kit` 2.x next to this package, as above. Your app and this package then share one copy of the kit, including its formatter configuration. `@trpc/server` 10.45+ or 11.6+ is an optional peer (11.6 is the first 11.x that knows `PAYMENT_REQUIRED` and `PRECONDITION_REQUIRED`): this package does not import it, so it also works where only tRPC errors are handled.
 
 ## Usage
 
@@ -202,7 +202,7 @@ If the `TRPCError`'s `cause` is a kit error (`KitHttpError` or `KitGeneralError`
 - **`toTRPCErrorShape` returns `headers`**, and `message` is the kit error's own message (1.x preferred the formatted body's `message` or `title`). An empty message becomes the status phrase.
 - **New `createKitErrorFormatter`:** the recommended setup is now one line. It also sets tRPC's JSON-RPC `code` to match the kit error (a hand-written formatter that only changed `data.code` sent `-32603` for every kit error).
 - **Security, `handleUnknownErrors`:** in 1.x, errors that were not kit errors were left to tRPC, which sends their message to the client, also in production. Pass `handleUnknownErrors: true` to `createKitErrorFormatter` (or `toTRPCErrorShape`) to mask them.
-- **Peer dependencies:** `http-error-kit` 2.x; `@trpc/server` `^10.45.0 || ^11.0.0` (optional).
+- **Peer dependencies:** `http-error-kit` 2.x; `@trpc/server` `^10.45.0 || ^11.6.0` (optional).
 
 ## AI Agent Integration
 

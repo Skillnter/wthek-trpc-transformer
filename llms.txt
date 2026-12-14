@@ -12,7 +12,7 @@
 npm install @wthek/trpc-transformer http-error-kit
 ```
 
-`http-error-kit` 2.x is a peer dependency; `@trpc/server` `^10.45.0 || ^11.0.0` is an optional peer.
+`http-error-kit` 2.x is a peer dependency; `@trpc/server` `^10.45.0 || ^11.6.0` is an optional peer (11.6 is the first 11.x with every code the package maps to).
 
 ## Quick Start (recommended: errorFormatter)
 
