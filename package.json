@@ -1,22 +1,32 @@
 {
   "name": "@wthek/trpc-transformer",
-  "version": "1.0.0",
-  "description": "Bidirectional tRPC & http-error-kit transformer. Maps between tRPC error codes and KitHttpError instances with structured JSON / RFC 9457 Problem Details support.",
+  "version": "2.0.0",
+  "description": "tRPC error transformer for http-error-kit. Maps kit errors to tRPC codes, HTTP statuses and headers for tRPC v10 and v11, and TRPCError back into kit errors.",
   "main": "dist/index.js",
+  "module": "dist/esm/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     },
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "scripts": {
     "test": "jest --config jest.config.ts",
-    "build": "tsc --build",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc --build && npm run build:esm",
+    "build:esm": "tsc -p tsconfig.esm.json && node scripts/fix-esm-imports.mjs",
     "coverage": "jest --coverage --config jest.config.ts",
     "lint": "eslint src/",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "prepublishOnly": "npm run test && npm run build"
   },
   "repository": {
@@ -56,27 +66,43 @@
   },
   "homepage": "https://github.com/Skillnter/wthek-trpc-transformer#readme",
   "dependencies": {
-    "http-error-kit": "^1.6.0",
-    "http-response-status-code": "^1.10.0"
+    "http-response-status-code": "^2.0.0"
+  },
+  "peerDependencies": {
+    "@trpc/server": "^10.45.0 || ^11.6.0",
+    "http-error-kit": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@trpc/server": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@trpc/server": "^11.6.0",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.13.4",
     "@typescript-eslint/eslint-plugin": "^8.22.0",
     "@typescript-eslint/parser": "^8.22.0",
     "eslint": "^8.57.0",
     "eslint-plugin-security": "^3.0.1",
+    "http-error-kit": "^2.0.0",
     "jest": "^29.7.0",
+    "prettier": "3.10.2",
+    "trpc-server-v10": "npm:@trpc/server@^10.45.0",
     "ts-jest": "^29.2.5",
     "ts-node": "^10.9.2",
     "tslib": "^2.8.1",
     "typescript": "^5.7.3"
   },
   "publishConfig": {
-    "@skillnter:registry": "https://npm.pkg.github.com/"
+    "@skillnter:registry": "https://npm.pkg.github.com/",
+    "access": "public",
+    "provenance": true
   },
   "files": [
-    "dist/**/*",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/esm/package.json",
     "llms.txt",
     "LICENSE"
   ],
@@ -103,4 +129,3 @@
     }
   ]
 }
-
